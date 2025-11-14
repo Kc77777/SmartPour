@@ -141,14 +141,13 @@ export const Simulator: React.FC = () => {
           pricePerL: selectedProduct.pricePerL,
           amount: state.volume * selectedProduct.pricePerL,
           email: email.trim(),
-          mode: mode === 'on-demand' ? 'ondemand' : mode === 'target' ? 'target' : 'preset',
         });
         
         // Also save to Supabase with full transaction data
         if (isSupabaseConfigured()) {
           try {
             const { saveTransaction } = await import('../lib/transactions');
-            await saveTransaction({
+            const result = await saveTransaction({
               product_id: productId,
               product_name: selectedProduct.name,
               litres: state.volume,
@@ -158,9 +157,20 @@ export const Simulator: React.FC = () => {
               k_factor: kFactor,
               flow_lpm: flowLpm,
             });
-          } catch (error) {
-            console.error('Failed to save transaction to Supabase:', error);
+            
+            if (result.id) {
+              console.log('✅ Transaction saved to Supabase:', result.id);
+            } else {
+              console.error('❌ Failed to save transaction to Supabase:', result.error);
+              // Show error to user (you can add a toast notification here)
+              alert(`Warning: Transaction was created locally but failed to save to database.\nError: ${result.error}`);
+            }
+          } catch (error: any) {
+            console.error('❌ Exception saving transaction to Supabase:', error);
+            alert(`Warning: Transaction was created locally but failed to save to database.\nError: ${error?.message || 'Unknown error'}`);
           }
+        } else {
+          console.warn('⚠️ Supabase not configured - transaction saved locally only');
         }
         
         setCurrentTx(tx);

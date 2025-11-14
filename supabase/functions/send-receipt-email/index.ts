@@ -1,188 +1,434 @@
-// Supabase Edge Function to send receipt emails
-// This function uses Resend API for sending emails
-// Setup: https://resend.com/docs/api-reference/emails/send-email
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
 
-const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
-const RESEND_FROM_EMAIL = Deno.env.get('RESEND_FROM_EMAIL') || 'receipts@smartpour.com';
+// Rate limiting: simple in-memory store (use Redis in production)
+const rateLimitStore = new Map<string, { count: number; resetAt: number }>()
+const RATE_LIMIT = 10 // max emails per hour per IP
+const RATE_LIMIT_WINDOW = 3600000 // 1 hour in milliseconds
 
-interface ReceiptData {
-  transactionId: string;
-  customerEmail: string;
-  productName: string;
+function checkRateLimit(ip: string): boolean {
+  const now = Date.now()
+  const record = rateLimitStore.get(ip)
+  
+  if (!record || now > record.resetAt) {
+    rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW })
+    return true
+  }
+  
+  if (record.count >= RATE_LIMIT) {
+    return false
+  }
+  
+  record.count++
+  return true
+}
+
+function getClientIP(req: Request): string {
+  // Get IP from various headers (Cloudflare, etc.)
+  const forwarded = req.headers.get('x-forwarded-for')
+  if (forwarded) {
+    return forwarded.split(',')[0].trim()
+  }
+  const realIP = req.headers.get('x-real-ip')
+  if (realIP) {
+    return realIP
+  }
+  return 'unknown'
+}
+
+interface Transaction {
+  id: string;
+  datetime: string;
+  product: string;
   litres: number;
   pricePerL: number;
   amount: number;
-  tax: number;
-  total: number;
-  datetime: string;
-  mode: string;
+}
+
+interface RequestBody {
+  transaction: Transaction;
+  recipientEmail: string;
 }
 
 serve(async (req) => {
-  // Handle CORS
+  // Handle CORS preflight
   if (req.method === 'OPTIONS') {
-    return new Response('ok', {
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST',
-        'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-      },
-    });
+    return new Response('ok', { headers: corsHeaders })
   }
 
+  // Log incoming request for debugging
+  console.log('Received request:', {
+    method: req.method,
+    url: req.url,
+    headers: Object.fromEntries(req.headers.entries()),
+  })
+
   try {
-    if (!RESEND_API_KEY) {
-      throw new Error('RESEND_API_KEY is not configured');
+    // Security: Rate limiting
+    const clientIP = getClientIP(req)
+    if (!checkRateLimit(clientIP)) {
+      return new Response(
+        JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }),
+        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
     }
 
-    const receiptData: ReceiptData = await req.json();
+    // Parse request body
+    let requestBody: RequestBody
+    try {
+      const bodyText = await req.text()
+      console.log('Request body received:', bodyText)
+      requestBody = JSON.parse(bodyText)
+      console.log('Parsed request body:', JSON.stringify(requestBody))
+    } catch (error: any) {
+      console.error('Error parsing request body:', error)
+      return new Response(
+        JSON.stringify({ 
+          success: false,
+          error: 'Invalid JSON in request body',
+          details: error?.message || 'Could not parse request body'
+        }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
 
-    // Generate HTML receipt
-    const receiptHTML = generateReceiptHTML(receiptData);
+    const { transaction, recipientEmail } = requestBody
+    
+    // Validate required fields
+    if (!transaction || !recipientEmail) {
+      return new Response(
+        JSON.stringify({ error: 'Missing transaction or recipientEmail' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
 
-    // Send email via Resend
-    const resendResponse = await fetch('https://api.resend.com/emails', {
+    // Validate transaction has required properties
+    if (!transaction.id || !transaction.datetime || !transaction.product || 
+        typeof transaction.amount !== 'number' || typeof transaction.litres !== 'number' || 
+        typeof transaction.pricePerL !== 'number') {
+      return new Response(
+        JSON.stringify({ error: 'Invalid transaction data. Missing required fields.' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(recipientEmail)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid email address' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Calculate totals with safe defaults
+    const taxRate = 0.1
+    const subtotal = Number(transaction.amount) || 0
+    const tax = subtotal * taxRate
+    const total = subtotal + tax
+    
+    // Ensure transaction.id is a string for substring
+    const transactionId = String(transaction.id || '')
+
+    // Generate email HTML
+    const emailHTML = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; 
+      line-height: 1.6; 
+      color: #333; 
+      margin: 0;
+      padding: 0;
+      background-color: #f5f5f5;
+    }
+    .container { 
+      max-width: 600px; 
+      margin: 20px auto; 
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .header { 
+      background: linear-gradient(135deg, #00bfa6 0%, #00a693 100%); 
+      color: white; 
+      padding: 30px 20px; 
+      text-align: center; 
+    }
+    .header h1 { 
+      margin: 0; 
+      font-size: 28px;
+      font-weight: 600;
+    }
+    .header p { 
+      margin: 10px 0 0 0; 
+      opacity: 0.9;
+      font-size: 14px;
+    }
+    .content { 
+      padding: 30px 20px; 
+    }
+    .section { 
+      margin-bottom: 25px; 
+    }
+    .section:last-child {
+      margin-bottom: 0;
+    }
+    .section h3 { 
+      color: #00bfa6; 
+      border-bottom: 2px solid #00bfa6; 
+      padding-bottom: 8px; 
+      margin-bottom: 15px;
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .row { 
+      display: flex; 
+      justify-content: space-between; 
+      padding: 10px 0; 
+      border-bottom: 1px solid #eee;
+    }
+    .row:last-child {
+      border-bottom: none;
+    }
+    .label { 
+      font-weight: 600; 
+      color: #666;
+    }
+    .value { 
+      color: #333;
+    }
+    .total { 
+      font-size: 20px; 
+      font-weight: bold; 
+      color: #00bfa6;
+      margin-top: 10px;
+    }
+    .total .label {
+      font-size: 20px;
+    }
+    .total .value {
+      font-size: 24px;
+    }
+    .certification { 
+      background: #f0fdfa; 
+      border: 1px solid #00bfa6; 
+      border-radius: 6px; 
+      padding: 15px; 
+      margin-top: 25px;
+    }
+    .certification h3 {
+      margin-top: 0;
+      font-size: 16px;
+    }
+    .badges {
+      display: flex;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .badge {
+      padding: 6px 12px;
+      background: rgba(0, 191, 166, 0.1);
+      border: 1px solid #00bfa6;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #00bfa6;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .footer { 
+      text-align: center; 
+      margin-top: 30px; 
+      color: #999; 
+      font-size: 12px; 
+      padding-top: 20px;
+      border-top: 1px solid #eee;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>✓ Payment Receipt</h1>
+      <p>SmartPour Transaction Receipt</p>
+    </div>
+    <div class="content">
+      <div class="section">
+        <h3>Transaction Summary</h3>
+        <div class="row">
+          <span class="label">Transaction ID:</span>
+          <span class="value">${transactionId}</span>
+        </div>
+        <div class="row">
+          <span class="label">Date & Time:</span>
+          <span class="value">${new Date(transaction.datetime).toLocaleString()}</span>
+        </div>
+      </div>
+      
+      <div class="section">
+        <h3>Product Details</h3>
+        <div class="row">
+          <span class="label">Product:</span>
+          <span class="value">${transaction.product}</span>
+        </div>
+        <div class="row">
+          <span class="label">Volume:</span>
+          <span class="value">${transaction.litres.toFixed(3)} L</span>
+        </div>
+        <div class="row">
+          <span class="label">Price per Litre:</span>
+          <span class="value">$${transaction.pricePerL.toFixed(2)}</span>
+        </div>
+      </div>
+      
+      <div class="section">
+        <h3>Payment Summary</h3>
+        <div class="row">
+          <span class="label">Subtotal:</span>
+          <span class="value">$${subtotal.toFixed(2)}</span>
+        </div>
+        <div class="row">
+          <span class="label">Tax (10%):</span>
+          <span class="value">$${tax.toFixed(2)}</span>
+        </div>
+        <div class="row total">
+          <span class="label">Total:</span>
+          <span class="value">$${total.toFixed(2)}</span>
+        </div>
+      </div>
+      
+      <div class="section certification">
+        <h3>Certification</h3>
+        <p style="margin: 0 0 10px 0; font-size: 13px; color: #666;">
+          This transaction was processed using an OIML/NMI compliant simulated system. 
+          All measurements are accurate within regulatory standards.
+        </p>
+        <div class="badges">
+          <span class="badge">OIML Certified</span>
+          <span class="badge">NMI Compliant</span>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <p>Thank you for using SmartPour!</p>
+      <p>This is an automated receipt. Please save it for your records.</p>
+    </div>
+  </div>
+</body>
+</html>
+    `.trim()
+
+    // Get email service configuration
+    const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
+    // Use Resend's test domain by default (works without verification)
+    // For production, verify your domain in Resend and set RESEND_FROM_EMAIL secret
+    const RESEND_FROM_EMAIL = Deno.env.get('RESEND_FROM_EMAIL') || 'SmartPour <onboarding@resend.dev>'
+    
+    if (!RESEND_API_KEY) {
+      // Log detailed information for debugging
+      console.error('RESEND_API_KEY not configured')
+      console.log('Email would be sent to:', recipientEmail)
+      console.log('Transaction ID:', transactionId)
+      
+      // Return error instead of success when service not configured
+      return new Response(
+        JSON.stringify({ 
+          success: false,
+          error: 'Email service not configured. Please set RESEND_API_KEY in Supabase Edge Function secrets.',
+          details: 'Go to Supabase Dashboard → Settings → Edge Functions → Secrets and add RESEND_API_KEY',
+          recipientEmail: recipientEmail, // Include for debugging (remove in production)
+        }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Send email using Resend
+    const emailResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
         'Authorization': `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         from: RESEND_FROM_EMAIL,
-        to: receiptData.customerEmail,
-        subject: `Receipt - SmartPour Transaction ${receiptData.transactionId}`,
-        html: receiptHTML,
+        to: recipientEmail,
+        subject: `SmartPour Receipt - Transaction ${transactionId.substring(0, 8)}`,
+        html: emailHTML,
+        // Add reply-to for better deliverability
+        reply_to: 'support@smartpour.com', // Update with your support email
       }),
-    });
+    })
 
-    if (!resendResponse.ok) {
-      const errorData = await resendResponse.json();
-      throw new Error(`Resend API error: ${JSON.stringify(errorData)}`);
+    if (!emailResponse.ok) {
+      const errorText = await emailResponse.text()
+      let errorData: any = {}
+      try {
+        errorData = JSON.parse(errorText)
+      } catch {
+        errorData = { message: errorText }
+      }
+      
+      console.error('Resend API error:', {
+        status: emailResponse.status,
+        statusText: emailResponse.statusText,
+        error: errorData,
+        recipientEmail,
+        transactionId: transactionId,
+      })
+      
+      return new Response(
+        JSON.stringify({ 
+          success: false,
+          error: 'Failed to send email',
+          details: errorData.message || errorText,
+          status: emailResponse.status,
+        }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
     }
 
-    const result = await resendResponse.json();
+    const emailData = await emailResponse.json()
+    
+    console.log('Email sent successfully:', {
+      messageId: emailData.id,
+      recipientEmail,
+      transactionId: transactionId,
+    })
 
-    return new Response(
-      JSON.stringify({ success: true, messageId: result.id }),
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-        },
-        status: 200,
-      }
-    );
-  } catch (error) {
-    console.error('Error sending email:', error);
     return new Response(
       JSON.stringify({ 
-        success: false, 
-        error: error.message || 'Failed to send email' 
+        success: true, 
+        messageId: emailData.id,
+        recipientEmail: recipientEmail, // Include for debugging
       }),
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-        },
-        status: 500,
-      }
-    );
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    )
+  } catch (error: any) {
+    console.error('Edge Function error:', error)
+    console.error('Error stack:', error?.stack)
+    console.error('Error name:', error?.name)
+    console.error('Error message:', error?.message)
+    
+    // Return detailed error for debugging (remove stack in production)
+    return new Response(
+      JSON.stringify({ 
+        success: false,
+        error: error?.message || 'Unknown error occurred',
+        details: 'Check Edge Function logs for more details',
+        type: error?.name || 'Error'
+      }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    )
   }
-});
-
-function generateReceiptHTML(data: ReceiptData): string {
-  const date = new Date(data.datetime).toLocaleString();
-  
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #00bfa6; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
-        .content { background: #f9f9f9; padding: 20px; border-radius: 0 0 8px 8px; }
-        .section { margin: 20px 0; }
-        .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #ddd; }
-        .row.total { font-weight: bold; font-size: 1.2em; border-top: 2px solid #00bfa6; margin-top: 10px; padding-top: 10px; }
-        .badge { display: inline-block; background: #00bfa6; color: white; padding: 4px 8px; border-radius: 4px; font-size: 0.8em; margin: 5px 5px 5px 0; }
-        .footer { text-align: center; margin-top: 20px; color: #666; font-size: 0.9em; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>✓ Payment Successful</h1>
-          <p>SmartPour Receipt</p>
-        </div>
-        <div class="content">
-          <div class="section">
-            <h3>Transaction Summary</h3>
-            <div class="row">
-              <span>Transaction ID:</span>
-              <span>${data.transactionId}</span>
-            </div>
-            <div class="row">
-              <span>Date & Time:</span>
-              <span>${date}</span>
-            </div>
-          </div>
-          
-          <div class="section">
-            <h3>Product Details</h3>
-            <div class="row">
-              <span>Product:</span>
-              <span>${data.productName}</span>
-            </div>
-            <div class="row">
-              <span>Volume:</span>
-              <span>${data.litres.toFixed(3)} L</span>
-            </div>
-            <div class="row">
-              <span>Price per Litre:</span>
-              <span>$${data.pricePerL.toFixed(2)}</span>
-            </div>
-            <div class="row">
-              <span>Mode:</span>
-              <span>${data.mode}</span>
-            </div>
-          </div>
-          
-          <div class="section">
-            <h3>Payment Summary</h3>
-            <div class="row">
-              <span>Subtotal:</span>
-              <span>$${data.amount.toFixed(2)}</span>
-            </div>
-            <div class="row">
-              <span>Tax (10%):</span>
-              <span>$${data.tax.toFixed(2)}</span>
-            </div>
-            <div class="row total">
-              <span>Total:</span>
-              <span>$${data.total.toFixed(2)}</span>
-            </div>
-          </div>
-          
-          <div class="section">
-            <h3>Certification</h3>
-            <p>This transaction was processed using an OIML/NMI compliant simulated system. All measurements are accurate within regulatory standards.</p>
-            <div>
-              <span class="badge">OIML Certified</span>
-              <span class="badge">NMI Compliant</span>
-            </div>
-          </div>
-        </div>
-        <div class="footer">
-          <p>Thank you for using SmartPour!</p>
-          <p>This is an automated receipt. Please keep this for your records.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-}
+})
 

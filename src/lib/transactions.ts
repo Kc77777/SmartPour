@@ -15,17 +15,17 @@ export interface TransactionInput {
 /**
  * Save a transaction to Supabase
  */
-export async function saveTransaction(tx: TransactionInput): Promise<string | null> {
+export async function saveTransaction(tx: TransactionInput): Promise<{ id: string | null; error?: string }> {
   if (!isSupabaseConfigured()) {
     console.warn('Supabase not configured, transaction not saved to database');
-    return null;
+    return { id: null, error: 'Supabase not configured' };
   }
 
   try {
     const vendorId = await getCurrentVendorId();
-    console.log('Saving transaction for vendor:', vendorId);
+    console.log('Saving transaction to Supabase for vendor:', vendorId);
 
-    const insertData = {
+    const transactionData = {
       vendor_id: vendorId,
       product_id: tx.product_id || null,
       product_name: tx.product_name,
@@ -37,11 +37,11 @@ export async function saveTransaction(tx: TransactionInput): Promise<string | nu
       flow_lpm: tx.flow_lpm,
     };
 
-    console.log('Inserting transaction data:', insertData);
+    console.log('Transaction data:', transactionData);
 
     const result = await (supabase
       .from('transactions')
-      .insert(insertData as any)
+      .insert(transactionData as any)
       .select('id')
       .single()) as { data: { id: string } | null; error: any };
 
@@ -49,20 +49,18 @@ export async function saveTransaction(tx: TransactionInput): Promise<string | nu
       console.error('Error saving transaction to Supabase:', result.error);
       console.error('Error details:', {
         message: result.error.message,
+        code: result.error.code,
         details: result.error.details,
         hint: result.error.hint,
-        code: result.error.code,
       });
-      throw result.error;
+      return { id: null, error: result.error.message || 'Failed to save transaction' };
     }
 
-    console.log('Transaction saved successfully:', result.data?.id);
-    return result.data?.id || null;
+    console.log('Transaction saved successfully with ID:', result.data?.id);
+    return { id: result.data?.id || null };
   } catch (error: any) {
     console.error('Failed to save transaction:', error);
-    console.error('Error type:', error?.constructor?.name);
-    console.error('Error message:', error?.message);
-    return null;
+    return { id: null, error: error?.message || 'Unknown error occurred' };
   }
 }
 
@@ -129,7 +127,6 @@ export async function getTransactions(
       pricePerL: tx.price_per_l,
       amount: tx.amount,
       email: tx.customer_email || undefined,
-      mode: tx.mode || undefined,
     }));
   } catch (error) {
     console.error('Failed to fetch transactions:', error);

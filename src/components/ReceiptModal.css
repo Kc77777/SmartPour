@@ -185,37 +185,30 @@
   border-top: 1px solid var(--color-border);
 }
 
-.receipt-footer-buttons {
-  display: flex;
-  gap: var(--spacing-md);
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-
-.receipt-email-status {
+.receipt-modal-footer .email-status {
   padding: var(--spacing-sm) var(--spacing-md);
   border-radius: var(--radius-sm);
   font-size: 14px;
   font-weight: 500;
   text-align: center;
-  animation: fadeIn var(--transition-base);
 }
 
-.receipt-email-status.success {
-  background: rgba(76, 175, 80, 0.2);
-  border: 1px solid rgba(76, 175, 80, 0.5);
-  color: #4caf50;
+.email-status.email-success {
+  background: rgba(0, 191, 166, 0.1);
+  border: 1px solid var(--color-accent);
+  color: var(--color-accent);
 }
 
-.receipt-email-status.error {
-  background: rgba(244, 67, 54, 0.2);
-  border: 1px solid rgba(244, 67, 54, 0.5);
-  color: #f44336;
+.email-status.email-error {
+  background: rgba(255, 107, 107, 0.1);
+  border: 1px solid var(--color-error);
+  color: var(--color-error);
 }
 
-.receipt-modal-footer button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.receipt-modal-footer .btn-group {
+  display: flex;
+  gap: var(--spacing-md);
+  justify-content: flex-end;
 }
 
 @media (max-width: 768px) {
@@ -224,23 +217,12 @@
     margin: var(--spacing-md);
   }
 
-  .receipt-footer-buttons {
+  .receipt-modal-footer {
     flex-direction: column;
   }
 
-  .receipt-footer-buttons button {
+  .receipt-modal-footer button {
     width: 100%;
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 

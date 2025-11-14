@@ -1,72 +1,221 @@
 import { supabase, isSupabaseConfigured } from './supabase';
-
-export interface ReceiptEmailData {
-  transactionId: string;
-  customerEmail: string;
-  productName: string;
-  litres: number;
-  pricePerL: number;
-  amount: number;
-  tax: number;
-  total: number;
-  datetime: string;
-  mode: string;
-}
+import type { Transaction } from '../types';
 
 /**
- * Send receipt email via Supabase Edge Function
+ * Send email receipt using Supabase Edge Function
  */
-export async function sendReceiptEmail(data: ReceiptEmailData): Promise<{ success: boolean; error?: string }> {
+export async function sendEmailReceipt(
+  transaction: Transaction,
+  recipientEmail: string
+): Promise<{ success: boolean; error?: string }> {
   if (!isSupabaseConfigured()) {
-    console.warn('Supabase not configured, email cannot be sent');
+    console.warn('Supabase not configured, cannot send email');
     return { success: false, error: 'Supabase not configured' };
   }
 
   try {
-    // Call Supabase Edge Function
-    const { data: result, error } = await supabase.functions.invoke('send-receipt-email', {
-      body: data,
+    // Try to invoke Supabase Edge Function
+    // Note: You need to create this Edge Function in your Supabase project
+    const { data, error } = await supabase.functions.invoke('send-receipt-email', {
+      body: {
+        transaction: {
+          id: transaction.id,
+          datetime: transaction.datetime,
+          product: transaction.product,
+          litres: transaction.litres,
+          pricePerL: transaction.pricePerL,
+          amount: transaction.amount,
+        },
+        recipientEmail,
+      },
     });
 
     if (error) {
-      console.error('Error calling email function:', error);
-      return { success: false, error: error.message || 'Failed to send email' };
+      console.error('Error sending email via Edge Function:', error);
+      console.error('Full error object:', JSON.stringify(error, null, 2));
+      console.error('Error details:', {
+        message: error.message,
+        status: error.status,
+        context: error.context,
+        name: error.name,
+      });
+      
+      // Supabase functions.invoke returns error with context.data when function returns non-2xx
+      // Check multiple possible error locations
+      let errorMessage = error.message || 'Failed to send email';
+      let errorDetails: string | undefined = undefined;
+      
+      // Try to extract error from different possible locations
+      if (error.context?.data) {
+        const contextData = error.context.data;
+        if (typeof contextData === 'object') {
+          errorMessage = contextData.error || contextData.message || errorMessage;
+          errorDetails = contextData.details;
+        } else if (typeof contextData === 'string') {
+          try {
+            const parsed = JSON.parse(contextData);
+            errorMessage = parsed.error || parsed.message || errorMessage;
+            errorDetails = parsed.details;
+          } catch {
+            errorMessage = contextData;
+          }
+        }
+      }
+      
+      // Check if error itself has data property
+      if (error.data) {
+        if (typeof error.data === 'object') {
+          errorMessage = error.data.error || error.data.message || errorMessage;
+          errorDetails = error.data.details;
+        }
+      }
+      
+      // Log the full error structure to understand it better
+      console.log('Error structure:', {
+        hasContext: !!error.context,
+        contextKeys: error.context ? Object.keys(error.context) : [],
+        contextData: error.context?.data,
+        hasData: !!error.data,
+        errorKeys: Object.keys(error),
+      });
+      
+      // Handle specific status codes
+      if (error.status === 503) {
+        errorMessage = 'Email service not configured. Please set RESEND_API_KEY in Supabase Edge Function secrets.';
+      } else if (error.status === 500) {
+        errorMessage = errorMessage || 'Edge Function encountered an internal error. Check Supabase logs for details.';
+        errorDetails = 'The Edge Function returned a 500 error. Please check the Edge Function logs in Supabase Dashboard → Edge Functions → Logs.';
+      }
+      
+      return { 
+        success: false, 
+        error: errorMessage,
+        details: errorDetails,
+      };
     }
 
-    if (result?.success) {
-      return { success: true };
-    } else {
-      return { success: false, error: result?.error || 'Failed to send email' };
+    // Check response data for detailed error information
+    if (data && typeof data === 'object') {
+      if (!data.success) {
+        return { 
+          success: false, 
+          error: data.error || data.message || 'Failed to send email',
+          details: data.details,
+        };
+      }
     }
+
+    return { success: true };
   } catch (error: any) {
     console.error('Exception sending email:', error);
-    return { success: false, error: error?.message || 'Failed to send email' };
+    
+    // Check if Edge Function doesn't exist (404)
+    if (error?.message?.includes('Function not found') || error?.status === 404) {
+      console.warn('Edge Function "send-receipt-email" not found. Create it in Supabase dashboard.');
+      return {
+        success: false,
+        error: 'Email service not set up. Please create the Edge Function in Supabase.',
+      };
+    }
+    
+    return {
+      success: false,
+      error: error?.message || 'Failed to send email',
+    };
   }
 }
 
 /**
- * Fallback: Use mailto link if email service is not available
+ * Generate email HTML for receipt
  */
-export function openMailtoReceipt(data: ReceiptEmailData): void {
-  const subject = encodeURIComponent(`Receipt - SmartPour Transaction ${data.transactionId}`);
-  const body = encodeURIComponent(`
-Receipt - SmartPour Transaction
+export function generateReceiptHTML(transaction: Transaction): string {
+  const taxRate = 0.1;
+  const subtotal = transaction.amount;
+  const tax = subtotal * taxRate;
+  const total = subtotal + tax;
 
-Transaction ID: ${data.transactionId}
-Date: ${new Date(data.datetime).toLocaleString()}
-
-Product: ${data.productName}
-Volume: ${data.litres.toFixed(3)} L
-Price per Litre: $${data.pricePerL.toFixed(2)}
-Mode: ${data.mode}
-
-Subtotal: $${data.amount.toFixed(2)}
-Tax (10%): $${data.tax.toFixed(2)}
-Total: $${data.total.toFixed(2)}
-
-This transaction was processed using an OIML/NMI compliant simulated system.
-  `);
-  
-  window.location.href = `mailto:${data.customerEmail}?subject=${subject}&body=${body}`;
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+    .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+    .header { background: #00bfa6; color: white; padding: 20px; text-align: center; }
+    .content { background: #f9f9f9; padding: 20px; }
+    .section { margin-bottom: 20px; }
+    .section h3 { color: #00bfa6; border-bottom: 2px solid #00bfa6; padding-bottom: 5px; }
+    .row { display: flex; justify-content: space-between; padding: 8px 0; }
+    .label { font-weight: bold; }
+    .total { font-size: 1.2em; font-weight: bold; color: #00bfa6; }
+    .footer { text-align: center; margin-top: 20px; color: #666; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Payment Receipt</h1>
+      <p>SmartPour Transaction Receipt</p>
+    </div>
+    <div class="content">
+      <div class="section">
+        <h3>Transaction Summary</h3>
+        <div class="row">
+          <span class="label">Transaction ID:</span>
+          <span>${transaction.id}</span>
+        </div>
+        <div class="row">
+          <span class="label">Date & Time:</span>
+          <span>${new Date(transaction.datetime).toLocaleString()}</span>
+        </div>
+      </div>
+      
+      <div class="section">
+        <h3>Product Details</h3>
+        <div class="row">
+          <span class="label">Product:</span>
+          <span>${transaction.product}</span>
+        </div>
+        <div class="row">
+          <span class="label">Volume:</span>
+          <span>${transaction.litres.toFixed(3)} L</span>
+        </div>
+        <div class="row">
+          <span class="label">Price per Litre:</span>
+          <span>$${transaction.pricePerL.toFixed(2)}</span>
+        </div>
+      </div>
+      
+      <div class="section">
+        <h3>Payment Summary</h3>
+        <div class="row">
+          <span class="label">Subtotal:</span>
+          <span>$${subtotal.toFixed(2)}</span>
+        </div>
+        <div class="row">
+          <span class="label">Tax (10%):</span>
+          <span>$${tax.toFixed(2)}</span>
+        </div>
+        <div class="row total">
+          <span>Total:</span>
+          <span>$${total.toFixed(2)}</span>
+        </div>
+      </div>
+      
+      <div class="section">
+        <h3>Certification</h3>
+        <p>This transaction was processed using an OIML/NMI compliant simulated system. All measurements are accurate within regulatory standards.</p>
+        <p><strong>OIML Certified</strong> | <strong>NMI Compliant</strong></p>
+      </div>
+    </div>
+    <div class="footer">
+      <p>Thank you for using SmartPour!</p>
+      <p>This is an automated receipt. Please save it for your records.</p>
+    </div>
+  </div>
+</body>
+</html>
+  `.trim();
 }
 

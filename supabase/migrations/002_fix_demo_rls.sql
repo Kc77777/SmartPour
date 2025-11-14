@@ -1,66 +1,90 @@
--- Fix RLS policies to allow demo vendor access without authentication
--- This is for development/demo purposes only
--- In production, remove these policies and use proper authentication
+-- Fix RLS policies to allow demo vendor transactions without authentication
+-- Run this in your Supabase SQL Editor
 
--- Drop existing restrictive policies for demo vendor
-drop policy if exists "vendor read transactions" on public.transactions;
+-- Drop existing insert policy for transactions
 drop policy if exists "vendor insert transactions" on public.transactions;
-drop policy if exists "vendor read products" on public.products;
-drop policy if exists "vendor read vendors" on public.vendors;
 
--- New policy: Allow reading transactions for demo vendor OR authenticated users
-create policy "vendor read transactions"
-on public.transactions for select
-using (
-  -- Allow demo vendor (for development)
-  vendor_id = '00000000-0000-0000-0000-000000000001'
-  OR
-  -- Allow authenticated users for their vendors
-  vendor_id in (
-    select vendor_id from public.vendor_users vu
-    where vu.user_id = auth.uid()
-  )
-);
-
--- New policy: Allow inserting transactions for demo vendor OR authenticated users
+-- Create new insert policy that allows:
+-- 1. Authenticated users inserting for their vendor
+-- 2. Demo vendor (00000000-0000-0000-0000-000000000001) for unauthenticated users
 create policy "vendor insert transactions"
 on public.transactions for insert
 with check (
-  -- Allow demo vendor (for development)
-  vendor_id = '00000000-0000-0000-0000-000000000001'
-  OR
-  -- Allow authenticated users for their vendors
-  vendor_id in (
-    select vendor_id from public.vendor_users vu
-    where vu.user_id = auth.uid()
+  -- Allow if user is authenticated and vendor is theirs
+  (
+    auth.uid() is not null
+    and vendor_id in (
+      select vendor_id from public.vendor_users vu
+      where vu.user_id = auth.uid()
+    )
+  )
+  -- OR allow demo vendor for unauthenticated users (for development/demo)
+  or (
+    auth.uid() is null
+    and vendor_id = '00000000-0000-0000-0000-000000000001'
   )
 );
 
--- New policy: Allow reading products for demo vendor OR authenticated users
+-- Also fix select policies to allow reading demo vendor data when unauthenticated
+drop policy if exists "vendor read transactions" on public.transactions;
+
+create policy "vendor read transactions"
+on public.transactions for select
+using (
+  -- Allow if user is authenticated and vendor is theirs
+  (
+    auth.uid() is not null
+    and vendor_id in (
+      select vendor_id from public.vendor_users vu
+      where vu.user_id = auth.uid()
+    )
+  )
+  -- OR allow demo vendor for unauthenticated users (for development/demo)
+  or (
+    auth.uid() is null
+    and vendor_id = '00000000-0000-0000-0000-000000000001'
+  )
+);
+
+-- Fix products read policy
+drop policy if exists "vendor read products" on public.products;
+
 create policy "vendor read products"
 on public.products for select
 using (
-  -- Allow demo vendor (for development)
-  vendor_id = '00000000-0000-0000-0000-000000000001'
-  OR
-  -- Allow authenticated users for their vendors
-  vendor_id in (
-    select vendor_id from public.vendor_users vu
-    where vu.user_id = auth.uid()
+  -- Allow if user is authenticated and vendor is theirs
+  (
+    auth.uid() is not null
+    and vendor_id in (
+      select vendor_id from public.vendor_users vu
+      where vu.user_id = auth.uid()
+    )
+  )
+  -- OR allow demo vendor for unauthenticated users (for development/demo)
+  or (
+    auth.uid() is null
+    and vendor_id = '00000000-0000-0000-0000-000000000001'
   )
 );
 
--- New policy: Allow reading vendors for demo vendor OR authenticated users
+-- Fix vendors read policy
+drop policy if exists "vendor read vendors" on public.vendors;
+
 create policy "vendor read vendors"
 on public.vendors for select
 using (
-  -- Allow demo vendor (for development)
-  id = '00000000-0000-0000-0000-000000000001'
-  OR
-  -- Allow authenticated users for their vendors
-  id in (
-    select vendor_id from public.vendor_users vu
-    where vu.user_id = auth.uid()
+  -- Allow if user is authenticated and vendor is theirs
+  (
+    auth.uid() is not null
+    and id in (
+      select vendor_id from public.vendor_users vu
+      where vu.user_id = auth.uid()
+    )
+  )
+  -- OR allow demo vendor for unauthenticated users (for development/demo)
+  or (
+    auth.uid() is null
+    and id = '00000000-0000-0000-0000-000000000001'
   )
 );
 

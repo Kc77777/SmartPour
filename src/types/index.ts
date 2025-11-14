@@ -6,7 +6,6 @@ export interface Transaction {
   pricePerL: number;
   amount: number;
   email?: string;
-  mode?: 'ondemand' | 'target' | 'preset';
 }
 
 export interface PourConfig {

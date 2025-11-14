@@ -99,7 +99,6 @@ export const useTransactions = create<TransactionStore>((set, get) => ({
             pricePerL: newTx.price_per_l,
             amount: newTx.amount,
             email: newTx.customer_email || undefined,
-            mode: newTx.mode || undefined,
           };
           
           // Add to state if not already present

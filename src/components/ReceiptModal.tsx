@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { Transaction } from '../types';
-import { sendReceiptEmail, openMailtoReceipt } from '../lib/email';
+import { sendEmailReceipt } from '../lib/email';
 import './ReceiptModal.css';
 
 interface ReceiptModalProps {
@@ -18,8 +18,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   onEmail,
   onClose,
 }) => {
-  const [isSending, setIsSending] = useState(false);
-  const [emailStatus, setEmailStatus] = useState<{ type: 'success' | 'error' | null; message: string }>({ type: null, message: '' });
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<{ success: boolean; message: string } | null>(null);
 
   if (!isOpen || !tx) return null;
 
@@ -31,74 +31,48 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const handleEmail = async () => {
     const recipientEmail = emailTo || tx.email;
     if (!recipientEmail) {
-      setEmailStatus({ type: 'error', message: 'No email address provided' });
+      setEmailStatus({ success: false, message: 'No email address provided' });
       return;
     }
 
-    setIsSending(true);
-    setEmailStatus({ type: null, message: '' });
+    setIsSendingEmail(true);
+    setEmailStatus(null);
 
     try {
-      // Get mode from transaction (default to 'ondemand' if not available)
-      const transactionMode = tx.mode || 'ondemand';
+      const result = await sendEmailReceipt(tx, recipientEmail);
       
-      const result = await sendReceiptEmail({
-        transactionId: tx.id,
-        customerEmail: recipientEmail,
-        productName: tx.product,
-        litres: tx.litres,
-        pricePerL: tx.pricePerL,
-        amount: subtotal,
-        tax: tax,
-        total: total,
-        datetime: tx.datetime,
-        mode: transactionMode,
-      });
-
       if (result.success) {
-        setEmailStatus({ type: 'success', message: 'Receipt sent successfully!' });
-        onEmail();
-        // Clear status after 3 seconds
+        setEmailStatus({ success: true, message: 'Receipt sent successfully!' });
+        // Call onEmail callback after a delay to show success message
         setTimeout(() => {
-          setEmailStatus({ type: null, message: '' });
-        }, 3000);
+          onEmail();
+        }, 1500);
       } else {
-        // Fallback to mailto if email service fails
-        console.warn('Email service failed, using mailto fallback:', result.error);
-        openMailtoReceipt({
-          transactionId: tx.id,
-          customerEmail: recipientEmail,
-          productName: tx.product,
-          litres: tx.litres,
-          pricePerL: tx.pricePerL,
-          amount: subtotal,
-          tax: tax,
-          total: total,
-          datetime: tx.datetime,
-          mode: transactionMode,
-        });
-        setEmailStatus({ type: 'success', message: 'Opening email client...' });
-        onEmail();
+        // Show detailed error message - format for display
+        let errorMsg = result.error || 'Failed to send email';
+        if (result.details) {
+          // If details is long, show it on a new line, otherwise append
+          errorMsg = result.details.length > 50 
+            ? `${errorMsg}\n\n${result.details}` 
+            : `${errorMsg}: ${result.details}`;
+        }
+        setEmailStatus({ success: false, message: errorMsg });
       }
     } catch (error: any) {
       console.error('Error sending email:', error);
-      // Fallback to mailto
-      openMailtoReceipt({
-        transactionId: tx.id,
-        customerEmail: recipientEmail,
-        productName: tx.product,
-        litres: tx.litres,
-        pricePerL: tx.pricePerL,
-        amount: subtotal,
-        tax: tax,
-        total: total,
-        datetime: tx.datetime,
-        mode: tx.mode || 'ondemand',
-      });
-      setEmailStatus({ type: 'success', message: 'Opening email client...' });
-      onEmail();
+      console.error('Error details:', error);
+      
+      // Extract more details from error
+      let errorMessage = error?.message || 'An error occurred';
+      if (error?.response?.data?.error) {
+        errorMessage = error.response.data.error;
+      } else if (error?.context?.data?.error) {
+        errorMessage = error.context.data.error;
+      }
+      
+      setEmailStatus({ success: false, message: errorMessage });
     } finally {
-      setIsSending(false);
+      setIsSendingEmail(false);
     }
   };
 
@@ -190,23 +164,24 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         </div>
 
         <div className="receipt-modal-footer">
-          <div className="receipt-footer-buttons">
+          {emailStatus && (
+            <div className={`email-status ${emailStatus.success ? 'email-success' : 'email-error'}`}>
+              {emailStatus.success ? '✓ ' : '✗ '}
+              {emailStatus.message}
+            </div>
+          )}
+          <div className="btn-group">
             <button className="btn-secondary" onClick={onClose}>
               Close
             </button>
             <button 
               className="btn-primary" 
               onClick={handleEmail}
-              disabled={isSending}
+              disabled={isSendingEmail}
             >
-              {isSending ? 'Sending...' : 'Email Receipt'}
+              {isSendingEmail ? 'Sending...' : 'Email Receipt'}
             </button>
           </div>
-          {emailStatus.type && (
-            <div className={`receipt-email-status ${emailStatus.type}`}>
-              {emailStatus.message}
-            </div>
-          )}
         </div>
       </div>
     </div>
