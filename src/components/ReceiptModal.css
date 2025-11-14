@@ -16,14 +16,17 @@
 
 .receipt-modal {
   background: var(--color-card);
+  backdrop-filter: blur(15px) saturate(180%);
+  -webkit-backdrop-filter: blur(15px) saturate(180%);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   max-width: 600px;
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;
   animation: fadeIn var(--transition-base);
+  position: relative;
 }
 
 .receipt-modal-header {
@@ -203,6 +206,7 @@
   background: rgba(255, 107, 107, 0.1);
   border: 1px solid var(--color-error);
   color: var(--color-error);
+  white-space: pre-line; /* Allow line breaks in error messages */
 }
 
 .receipt-modal-footer .btn-group {
@@ -212,17 +216,91 @@
 }
 
 @media (max-width: 768px) {
+  .receipt-modal-overlay {
+    padding: var(--spacing-sm);
+    align-items: flex-end;
+  }
+
   .receipt-modal {
     max-width: 100%;
-    margin: var(--spacing-md);
+    width: 100%;
+    margin: 0;
+    max-height: 95vh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation: slideUp var(--transition-base);
+  }
+
+  .receipt-modal-header {
+    padding: var(--spacing-md);
+  }
+
+  .receipt-modal-header h2 {
+    font-size: 20px;
+  }
+
+  .receipt-success-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+  }
+
+  .receipt-modal-body {
+    padding: var(--spacing-md);
+  }
+
+  .receipt-section h3 {
+    font-size: 15px;
   }
 
   .receipt-modal-footer {
     flex-direction: column;
+    padding: var(--spacing-md);
+    gap: var(--spacing-sm);
+  }
+
+  .receipt-modal-footer .btn-group {
+    flex-direction: column;
+    width: 100%;
   }
 
   .receipt-modal-footer button {
     width: 100%;
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 480px) {
+  .receipt-modal {
+    max-height: 98vh;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  .receipt-modal-header h2 {
+    font-size: 18px;
+  }
+
+  .receipt-item {
+    font-size: 13px;
+  }
+
+  .receipt-label,
+  .receipt-value {
+    font-size: 13px;
+  }
+
+  .receipt-total {
+    font-size: 16px;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
   }
 }
 

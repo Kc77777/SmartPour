@@ -133,6 +133,19 @@ serve(async (req) => {
     
     // Ensure transaction.id is a string for substring
     const transactionId = String(transaction.id || '')
+    
+    // Ensure safe number conversions for display
+    const litres = Number(transaction.litres) || 0
+    const pricePerL = Number(transaction.pricePerL) || 0
+    
+    // Ensure safe date conversion
+    let formattedDate = 'Invalid date'
+    try {
+      formattedDate = new Date(transaction.datetime).toLocaleString()
+    } catch (e) {
+      console.error('Error formatting date:', e)
+      formattedDate = transaction.datetime || new Date().toLocaleString()
+    }
 
     // Generate email HTML
     const emailHTML = `
@@ -271,7 +284,7 @@ serve(async (req) => {
         </div>
         <div class="row">
           <span class="label">Date & Time:</span>
-          <span class="value">${new Date(transaction.datetime).toLocaleString()}</span>
+          <span class="value">${formattedDate}</span>
         </div>
       </div>
       
@@ -283,11 +296,11 @@ serve(async (req) => {
         </div>
         <div class="row">
           <span class="label">Volume:</span>
-          <span class="value">${transaction.litres.toFixed(3)} L</span>
+          <span class="value">${litres.toFixed(3)} L</span>
         </div>
         <div class="row">
           <span class="label">Price per Litre:</span>
-          <span class="value">$${transaction.pricePerL.toFixed(2)}</span>
+          <span class="value">$${pricePerL.toFixed(2)}</span>
         </div>
       </div>
       
@@ -386,14 +399,28 @@ serve(async (req) => {
         transactionId: transactionId,
       })
       
+      // Handle specific Resend errors with helpful messages
+      let errorMessage = 'Failed to send email'
+      let errorDetails = errorData.message || errorData.error?.message || errorText
+      
+      // Check for domain verification error (403)
+      if (emailResponse.status === 403 && errorDetails?.includes('testing emails')) {
+        errorMessage = 'Resend domain verification required'
+        errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.'
+      } else if (emailResponse.status === 403 && errorDetails?.includes('verify')) {
+        errorMessage = 'Resend domain verification required'
+        errorDetails = 'Please verify your domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.'
+      }
+      
       return new Response(
         JSON.stringify({ 
           success: false,
-          error: 'Failed to send email',
-          details: errorData.message || errorText,
+          error: errorMessage,
+          details: errorDetails,
           status: emailResponse.status,
+          resendError: errorData,
         }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        { status: emailResponse.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 

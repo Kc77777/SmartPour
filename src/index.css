@@ -48,9 +48,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background: linear-gradient(135deg, #0b1422 0%, #0d1b2a 50%, #0a1520 100%);
+  background-attachment: fixed;
   color: var(--color-text);
   min-height: 100vh;
   line-height: 1.6;
+  overflow-x: hidden;
 }
 
 #root {
@@ -107,12 +109,32 @@ select {
 
 /* Glass card effect */
 .glass-card {
-  background: rgba(14, 26, 43, 0.8);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(14, 26, 43, 0.85);
+  backdrop-filter: blur(12px) saturate(180%);
+  -webkit-backdrop-filter: blur(12px) saturate(180%);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: all var(--transition-base);
+  position: relative;
+  overflow: hidden;
+}
+
+.glass-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+  opacity: 0.3;
+}
+
+.glass-card:hover {
+  border-color: rgba(0, 191, 166, 0.4);
+  box-shadow: var(--shadow-lg), 0 0 30px rgba(0, 191, 166, 0.1);
+  transform: translateY(-1px);
 }
 
 /* Primary button */
@@ -123,6 +145,22 @@ select {
   border-radius: var(--radius-md);
   font-weight: 600;
   box-shadow: var(--shadow-sm);
+  min-height: 44px; /* Better touch target for mobile */
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  transform: translate(-50%, -50%);
+  transition: width 0.6s, height 0.6s;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -130,8 +168,14 @@ select {
   box-shadow: var(--shadow-md), var(--shadow-glow);
 }
 
+.btn-primary:hover:not(:disabled)::before {
+  width: 300px;
+  height: 300px;
+}
+
 .btn-primary:active:not(:disabled) {
   transform: translateY(0);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Secondary button */
@@ -142,11 +186,19 @@ select {
   border-radius: var(--radius-md);
   font-weight: 500;
   border: 1px solid var(--color-border);
+  min-height: 44px; /* Better touch target for mobile */
+  transition: all var(--transition-base);
 }
 
 .btn-secondary:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   border-color: var(--color-accent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-secondary:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 /* Danger button */
@@ -157,27 +209,42 @@ select {
   border-radius: var(--radius-md);
   font-weight: 500;
   border: 1px solid var(--color-error);
+  min-height: 44px; /* Better touch target for mobile */
+  transition: all var(--transition-base);
 }
 
 .btn-danger:hover:not(:disabled) {
   background: rgba(255, 107, 107, 0.3);
   box-shadow: 0 0 20px rgba(255, 107, 107, 0.3);
+  transform: translateY(-1px);
+}
+
+.btn-danger:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 /* Input styles */
 .input-field {
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(0, 0, 0, 0.35);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   padding: var(--spacing-md);
   color: var(--color-text);
   width: 100%;
   font-size: 14px;
+  transition: all var(--transition-base);
+  min-height: 44px; /* Better touch target */
 }
 
 .input-field:focus {
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgba(0, 191, 166, 0.1);
+  box-shadow: 0 0 0 3px rgba(0, 191, 166, 0.15), inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  background: rgba(0, 0, 0, 0.4);
+  outline: none;
+}
+
+.input-field:hover:not(:disabled) {
+  border-color: rgba(0, 191, 166, 0.3);
 }
 
 .input-field::placeholder {
@@ -186,19 +253,32 @@ select {
 
 /* Select styles */
 .select-field {
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(0, 0, 0, 0.35);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   padding: var(--spacing-md);
   color: var(--color-text);
   width: 100%;
   font-size: 14px;
   cursor: pointer;
+  transition: all var(--transition-base);
+  min-height: 44px; /* Better touch target */
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2300bfa6' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--spacing-md) center;
+  padding-right: var(--spacing-xl);
 }
 
 .select-field:focus {
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgba(0, 191, 166, 0.1);
+  box-shadow: 0 0 0 3px rgba(0, 191, 166, 0.15), inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  background-color: rgba(0, 0, 0, 0.4);
+  outline: none;
+}
+
+.select-field:hover:not(:disabled) {
+  border-color: rgba(0, 191, 166, 0.3);
 }
 
 /* Label styles */
@@ -365,5 +445,82 @@ select {
   .grid-2,
   .grid-3 {
     grid-template-columns: 1fr;
+  }
+
+  /* Better touch targets on mobile */
+  button, .nav-button, .btn-primary, .btn-secondary, .btn-danger {
+    min-height: 48px;
+    font-size: 16px; /* Prevent zoom on iOS */
+    touch-action: manipulation; /* Better touch response */
+  }
+
+  input, select, .input-field, .select-field {
+    min-height: 48px;
+    font-size: 16px; /* Prevent zoom on iOS */
+  }
+
+  /* Better scrolling on mobile */
+  * {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Even better spacing on small phones */
+  :root {
+    --spacing-xs: 4px;
+    --spacing-sm: 8px;
+    --spacing-md: 12px;
+    --spacing-lg: 16px;
+    --spacing-xl: 20px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 12px;
+  }
+
+  /* Smaller fonts on very small screens */
+  body {
+    font-size: 14px;
+  }
+}
+
+/* Mobile-specific improvements */
+@media (hover: none) and (pointer: coarse) {
+  /* Touch devices */
+  .glass-card:hover {
+    transform: none; /* Disable hover effects on touch */
+    border-color: var(--color-border);
+    box-shadow: var(--shadow-md);
+  }
+  
+  button:active, .nav-button:active {
+    opacity: 0.7;
+    transform: scale(0.98);
+  }
+
+  .btn-primary:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .btn-primary:active:not(:disabled),
+  .btn-secondary:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Safe area for notched phones */
+@supports (padding: max(0px)) {
+  .app-header {
+    padding-left: max(var(--spacing-lg), env(safe-area-inset-left));
+    padding-right: max(var(--spacing-lg), env(safe-area-inset-right));
+  }
+
+  .simulator,
+  .dashboard,
+  .vendor-view {
+    padding-left: max(var(--spacing-lg), env(safe-area-inset-left));
+    padding-right: max(var(--spacing-lg), env(safe-area-inset-right));
+    padding-bottom: max(var(--spacing-lg), env(safe-area-inset-bottom));
   }
 }

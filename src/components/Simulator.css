@@ -1,6 +1,7 @@
 .simulator {
-  min-height: 100vh;
+  min-height: calc(100vh - 80px);
   padding: var(--spacing-lg);
+  animation: fadeIn var(--transition-base);
 }
 
 .simulator-container {
@@ -22,6 +23,8 @@
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+  text-shadow: 0 0 40px rgba(0, 191, 166, 0.3);
+  letter-spacing: -1px;
 }
 
 .simulator-subtitle {
@@ -40,7 +43,7 @@
 
 .simulator-controls,
 .simulator-metrics {
-  padding: var(--spacing-lg);
+  padding: var(--spacing-xl);
 }
 
 .simulator-controls h2,
@@ -144,6 +147,7 @@
 
 .control-actions button {
   flex: 1;
+  min-height: 48px;
 }
 
 .status-indicator-container {
@@ -157,6 +161,18 @@
   grid-template-columns: repeat(3, 1fr);
   gap: var(--spacing-md);
   margin-bottom: var(--spacing-lg);
+}
+
+@media (max-width: 968px) {
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .metrics-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .metric-card {
@@ -370,24 +386,86 @@
 @media (max-width: 968px) {
   .simulator-grid {
     grid-template-columns: 1fr;
-  }
-
-  .metrics-grid {
-    grid-template-columns: 1fr;
+    gap: var(--spacing-md);
   }
 
   .control-actions {
     flex-direction: column;
+  }
+
+  .simulator-controls,
+  .simulator-metrics {
+    padding: var(--spacing-lg);
   }
 }
 
 @media (max-width: 768px) {
   .simulator {
     padding: var(--spacing-md);
+    min-height: calc(100vh - 100px);
+  }
+
+  .simulator-header {
+    margin-bottom: var(--spacing-lg);
   }
 
   .simulator-header h1 {
     font-size: 28px;
+  }
+
+  .simulator-subtitle {
+    font-size: 12px;
+  }
+
+  .simulator-controls h2,
+  .simulator-metrics h2 {
+    font-size: 18px;
+  }
+
+  .metric-value {
+    font-size: 28px;
+  }
+
+  .metric-card.metric-live .metric-value {
+    font-size: 32px;
+  }
+}
+
+@media (max-width: 480px) {
+  .simulator {
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
+
+  .simulator-header h1 {
+    font-size: 24px;
+  }
+
+  .simulator-controls,
+  .simulator-metrics {
+    padding: var(--spacing-md);
+  }
+
+  .simulator-controls h2,
+  .simulator-metrics h2 {
+    font-size: 16px;
+    margin-bottom: var(--spacing-md);
+  }
+
+  .control-group {
+    margin-bottom: var(--spacing-md);
+  }
+
+  .metric-value {
+    font-size: 24px;
+  }
+
+  .metric-card.metric-live .metric-value {
+    font-size: 28px;
+  }
+
+  .product-detail-item {
+    font-size: 13px;
+    padding: var(--spacing-xs);
   }
 }
 

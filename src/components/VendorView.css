@@ -1,6 +1,7 @@
 .vendor-view {
-  min-height: 100vh;
+  min-height: calc(100vh - 80px);
   padding: var(--spacing-lg);
+  animation: fadeIn var(--transition-base);
 }
 
 .vendor-view-header {
@@ -17,6 +18,11 @@
   font-weight: 700;
   color: var(--color-text);
   margin-bottom: var(--spacing-xs);
+  background: linear-gradient(135deg, var(--color-text) 0%, var(--color-accent) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  letter-spacing: -0.5px;
 }
 
 .vendor-view-subtitle {
@@ -139,19 +145,71 @@
 @media (max-width: 768px) {
   .vendor-view {
     padding: var(--spacing-md);
+    min-height: calc(100vh - 100px);
   }
 
   .vendor-view-header {
     flex-direction: column;
     align-items: flex-start;
+    gap: var(--spacing-md);
+  }
+
+  .vendor-view-header h1 {
+    font-size: 24px;
   }
 
   .vendor-view-header button {
     width: 100%;
+    min-height: 48px;
+  }
+
+  .vendor-view-section {
+    padding: var(--spacing-md);
+  }
+
+  .vendor-view-section-header h2 {
+    font-size: 18px;
   }
 
   .transaction-table-container {
     max-height: 400px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .transaction-table {
+    min-width: 600px; /* Allow horizontal scroll */
+  }
+
+  .transaction-table th,
+  .transaction-table td {
+    padding: var(--spacing-sm);
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .vendor-view {
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
+
+  .vendor-view-header h1 {
+    font-size: 20px;
+  }
+
+  .vendor-view-section-header h2 {
+    font-size: 16px;
+  }
+
+  .transaction-table th,
+  .transaction-table td {
+    padding: var(--spacing-xs);
+    font-size: 11px;
+  }
+
+  .transaction-count {
+    font-size: 12px;
+    padding: var(--spacing-xs) var(--spacing-sm);
   }
 }
 

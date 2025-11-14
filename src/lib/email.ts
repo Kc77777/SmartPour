@@ -14,19 +14,32 @@ export async function sendEmailReceipt(
   }
 
   try {
+    // Log the data being sent for debugging
+    console.log('Sending email with data:', {
+      transaction: {
+        id: transaction.id,
+        datetime: transaction.datetime,
+        product: transaction.product,
+        litres: transaction.litres,
+        pricePerL: transaction.pricePerL,
+        amount: transaction.amount,
+      },
+      recipientEmail,
+    });
+    
     // Try to invoke Supabase Edge Function
     // Note: You need to create this Edge Function in your Supabase project
     const { data, error } = await supabase.functions.invoke('send-receipt-email', {
       body: {
         transaction: {
-          id: transaction.id,
-          datetime: transaction.datetime,
-          product: transaction.product,
-          litres: transaction.litres,
-          pricePerL: transaction.pricePerL,
-          amount: transaction.amount,
+          id: String(transaction.id || ''),
+          datetime: transaction.datetime || new Date().toISOString(),
+          product: String(transaction.product || ''),
+          litres: Number(transaction.litres || 0),
+          pricePerL: Number(transaction.pricePerL || 0),
+          amount: Number(transaction.amount || 0),
         },
-        recipientEmail,
+        recipientEmail: String(recipientEmail || ''),
       },
     });
 
@@ -40,34 +53,58 @@ export async function sendEmailReceipt(
         name: error.name,
       });
       
-      // Supabase functions.invoke returns error with context.data when function returns non-2xx
-      // Check multiple possible error locations
+      // Try to get response body from error if available
       let errorMessage = error.message || 'Failed to send email';
       let errorDetails: string | undefined = undefined;
       
-      // Try to extract error from different possible locations
-      if (error.context?.data) {
-        const contextData = error.context.data;
-        if (typeof contextData === 'object') {
-          errorMessage = contextData.error || contextData.message || errorMessage;
-          errorDetails = contextData.details;
-        } else if (typeof contextData === 'string') {
-          try {
-            const parsed = JSON.parse(contextData);
-            errorMessage = parsed.error || parsed.message || errorMessage;
-            errorDetails = parsed.details;
-          } catch {
-            errorMessage = contextData;
+      // Check if error has a response we can parse
+      // Sometimes Supabase includes the response body in the error
+      try {
+        // Try to get error response data from various locations
+        const errorResponse = (error as any).response || (error as any).data || error.context;
+        
+        if (errorResponse) {
+          // Try to parse if it's a string
+          if (typeof errorResponse === 'string') {
+            try {
+              const parsed = JSON.parse(errorResponse);
+              errorMessage = parsed.error || parsed.message || errorMessage;
+              errorDetails = parsed.details;
+            } catch {
+              errorMessage = errorResponse || errorMessage;
+            }
+          } else if (typeof errorResponse === 'object') {
+            errorMessage = errorResponse.error || errorResponse.message || errorMessage;
+            errorDetails = errorResponse.details;
           }
         }
-      }
-      
-      // Check if error itself has data property
-      if (error.data) {
-        if (typeof error.data === 'object') {
-          errorMessage = error.data.error || error.data.message || errorMessage;
-          errorDetails = error.data.details;
+        
+        // Try context.data
+        if (error.context?.data) {
+          const contextData = error.context.data;
+          if (typeof contextData === 'object') {
+            errorMessage = contextData.error || contextData.message || errorMessage;
+            errorDetails = contextData.details;
+          } else if (typeof contextData === 'string') {
+            try {
+              const parsed = JSON.parse(contextData);
+              errorMessage = parsed.error || parsed.message || errorMessage;
+              errorDetails = parsed.details;
+            } catch {
+              errorMessage = contextData;
+            }
+          }
         }
+        
+        // Check if error itself has data property
+        if (error.data) {
+          if (typeof error.data === 'object') {
+            errorMessage = error.data.error || error.data.message || errorMessage;
+            errorDetails = error.data.details;
+          }
+        }
+      } catch (parseError) {
+        console.error('Error parsing error response:', parseError);
       }
       
       // Log the full error structure to understand it better
@@ -77,11 +114,18 @@ export async function sendEmailReceipt(
         contextData: error.context?.data,
         hasData: !!error.data,
         errorKeys: Object.keys(error),
+        errorStatus: error.status,
       });
       
       // Handle specific status codes
       if (error.status === 503) {
         errorMessage = 'Email service not configured. Please set RESEND_API_KEY in Supabase Edge Function secrets.';
+      } else if (error.status === 403) {
+        // Domain verification error from Resend
+        if (!errorDetails || errorDetails.includes('testing emails')) {
+          errorMessage = 'Resend domain verification required';
+          errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.';
+        }
       } else if (error.status === 500) {
         errorMessage = errorMessage || 'Edge Function encountered an internal error. Check Supabase logs for details.';
         errorDetails = 'The Edge Function returned a 500 error. Please check the Edge Function logs in Supabase Dashboard → Edge Functions → Logs.';
@@ -97,10 +141,19 @@ export async function sendEmailReceipt(
     // Check response data for detailed error information
     if (data && typeof data === 'object') {
       if (!data.success) {
+        let errorMsg = data.error || data.message || 'Failed to send email';
+        let errorDetails = data.details;
+        
+        // Handle 403 domain verification errors
+        if (data.status === 403 && errorDetails?.includes('testing emails')) {
+          errorMsg = 'Resend domain verification required';
+          errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.';
+        }
+        
         return { 
           success: false, 
-          error: data.error || data.message || 'Failed to send email',
-          details: data.details,
+          error: errorMsg,
+          details: errorDetails,
         };
       }
     }

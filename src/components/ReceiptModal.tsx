@@ -51,10 +51,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         // Show detailed error message - format for display
         let errorMsg = result.error || 'Failed to send email';
         if (result.details) {
-          // If details is long, show it on a new line, otherwise append
-          errorMsg = result.details.length > 50 
-            ? `${errorMsg}\n\n${result.details}` 
-            : `${errorMsg}: ${result.details}`;
+          // Show details on a new line for better readability
+          errorMsg = `${errorMsg}\n\n${result.details}`;
         }
         setEmailStatus({ success: false, message: errorMsg });
       }
