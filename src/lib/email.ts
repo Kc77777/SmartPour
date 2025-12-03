@@ -23,22 +23,41 @@ export async function sendEmailReceipt(
         litres: transaction.litres,
         pricePerL: transaction.pricePerL,
         amount: transaction.amount,
+        supplier: transaction.supplier,
+        manufacturerName: transaction.manufacturerName,
+        sku: transaction.sku,
       },
       recipientEmail,
     });
     
     // Try to invoke Supabase Edge Function
     // Note: You need to create this Edge Function in your Supabase project
+    // Build transaction object, only including defined values (remove undefined)
+    const transactionData: any = {
+      id: String(transaction.id || ''),
+      datetime: transaction.datetime || new Date().toISOString(),
+      product: String(transaction.product || ''),
+      litres: Number(transaction.litres || 0),
+      pricePerL: Number(transaction.pricePerL || 0),
+      amount: Number(transaction.amount || 0),
+    };
+    
+    // Add optional fields only if they exist (to avoid sending undefined)
+    if (transaction.manufacturerName) transactionData.manufacturerName = String(transaction.manufacturerName);
+    if (transaction.manufacturerLocation) transactionData.manufacturerLocation = String(transaction.manufacturerLocation);
+    if (transaction.supplier) transactionData.supplier = String(transaction.supplier);
+    if (transaction.supplierAcronym) transactionData.supplierAcronym = String(transaction.supplierAcronym);
+    if (transaction.productCategory) transactionData.productCategory = String(transaction.productCategory);
+    if (transaction.productType) transactionData.productType = String(transaction.productType);
+    if (transaction.productVariation) transactionData.productVariation = String(transaction.productVariation);
+    if (transaction.sku) transactionData.sku = String(transaction.sku);
+    if (transaction.productConcentrate !== undefined && transaction.productConcentrate !== null) {
+      transactionData.productConcentrate = Boolean(transaction.productConcentrate);
+    }
+    
     const { data, error } = await supabase.functions.invoke('send-receipt-email', {
       body: {
-        transaction: {
-          id: String(transaction.id || ''),
-          datetime: transaction.datetime || new Date().toISOString(),
-          product: String(transaction.product || ''),
-          litres: Number(transaction.litres || 0),
-          pricePerL: Number(transaction.pricePerL || 0),
-          amount: Number(transaction.amount || 0),
-        },
+        transaction: transactionData,
         recipientEmail: String(recipientEmail || ''),
       },
     });
@@ -127,8 +146,19 @@ export async function sendEmailReceipt(
           errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.';
         }
       } else if (error.status === 500) {
-        errorMessage = errorMessage || 'Edge Function encountered an internal error. Check Supabase logs for details.';
-        errorDetails = 'The Edge Function returned a 500 error. Please check the Edge Function logs in Supabase Dashboard → Edge Functions → Logs.';
+        // Check if it's a Resend Cloudflare error (temporary service issue)
+        // Also check error message string for Cloudflare indicators
+        const errorStr = JSON.stringify(error) + (errorDetails || '') + (errorMessage || '');
+        if (isTemporaryError || errorStr.includes('Cloudflare') || errorStr.includes('Internal server error') || errorStr.includes('resend.com | 500') || errorDetails?.includes('Cloudflare') || errorDetails?.includes('Internal server error') || errorDetails?.includes('Resend service temporarily')) {
+          isTemporaryError = true;
+          errorMessage = 'Resend service temporarily unavailable';
+          errorDetails = 'Resend API is experiencing temporary issues (Cloudflare 500 error). Please try again in a few minutes. This is not a problem with your code or configuration.';
+        } else {
+          errorMessage = errorMessage || 'Edge Function encountered an internal error. Check Supabase logs for details.';
+          if (!errorDetails) {
+            errorDetails = 'The Edge Function returned a 500 error. Please check the Edge Function logs in Supabase Dashboard → Edge Functions → Logs.';
+          }
+        }
       }
       
       return { 
@@ -143,9 +173,25 @@ export async function sendEmailReceipt(
       if (!data.success) {
         let errorMsg = data.error || data.message || 'Failed to send email';
         let errorDetails = data.details;
+        let isCloudflareError = false;
         
-        // Handle 403 domain verification errors
-        if (data.status === 403 && errorDetails?.includes('testing emails')) {
+        // Check if error contains Cloudflare HTML (could be in error.message, error.error.message, or errorDetails)
+        const errorMsgStr = typeof errorMsg === 'object' ? JSON.stringify(errorMsg) : String(errorMsg);
+        const errorDetailsStr = errorDetails ? (typeof errorDetails === 'object' ? JSON.stringify(errorDetails) : String(errorDetails)) : '';
+        const dataStr = JSON.stringify(data);
+        
+        // Check for Cloudflare error indicators
+        if (errorMsgStr.includes('Cloudflare') || errorMsgStr.includes('Internal server error') || errorMsgStr.includes('resend.com | 500') ||
+            errorDetailsStr.includes('Cloudflare') || errorDetailsStr.includes('Internal server error') ||
+            dataStr.includes('Cloudflare') || dataStr.includes('Internal server error') ||
+            (data.error && typeof data.error === 'object' && JSON.stringify(data.error).includes('Cloudflare'))) {
+          isCloudflareError = true;
+          errorMsg = 'Resend service temporarily unavailable';
+          errorDetails = 'Resend API is experiencing temporary issues (Cloudflare 500 error). Please try again in a few minutes. This is not a problem with your code or configuration.';
+        }
+        
+        // Handle 403 domain verification errors (only if not Cloudflare error)
+        if (!isCloudflareError && data.status === 403 && errorDetails?.includes('testing emails')) {
           errorMsg = 'Resend domain verification required';
           errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.';
         }

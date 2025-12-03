@@ -66,6 +66,15 @@ export interface Database {
           price_per_l: number;
           k_factor: number;
           is_active: boolean;
+          manufacturer_name: string | null;
+          manufacturer_location: string | null;
+          product_category: string | null;
+          product_type: string | null;
+          product_variation: string | null;
+          supplier: string | null;
+          supplier_acronym: string | null;
+          sku: string | null;
+          product_concentrate: boolean;
           created_at: string;
         };
         Insert: {
@@ -75,6 +84,15 @@ export interface Database {
           price_per_l: number;
           k_factor?: number;
           is_active?: boolean;
+          manufacturer_name?: string | null;
+          manufacturer_location?: string | null;
+          product_category?: string | null;
+          product_type?: string | null;
+          product_variation?: string | null;
+          supplier?: string | null;
+          supplier_acronym?: string | null;
+          sku?: string | null;
+          product_concentrate?: boolean;
           created_at?: string;
         };
         Update: {
@@ -84,6 +102,15 @@ export interface Database {
           price_per_l?: number;
           k_factor?: number;
           is_active?: boolean;
+          manufacturer_name?: string | null;
+          manufacturer_location?: string | null;
+          product_category?: string | null;
+          product_type?: string | null;
+          product_variation?: string | null;
+          supplier?: string | null;
+          supplier_acronym?: string | null;
+          sku?: string | null;
+          product_concentrate?: boolean;
           created_at?: string;
         };
         Relationships: [];

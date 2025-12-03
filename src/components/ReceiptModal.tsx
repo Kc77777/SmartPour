@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { Transaction } from '../types';
 import { sendEmailReceipt } from '../lib/email';
+import { sendSMSReceipt } from '../lib/sms';
 import './ReceiptModal.css';
 
 interface ReceiptModalProps {
@@ -20,6 +21,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 }) => {
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [emailStatus, setEmailStatus] = useState<{ success: boolean; message: string } | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState<string>('');
+  const [isSendingSMS, setIsSendingSMS] = useState(false);
+  const [smsStatus, setSmsStatus] = useState<{ success: boolean; message: string } | null>(null);
 
   if (!isOpen || !tx) return null;
 
@@ -74,6 +78,56 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     }
   };
 
+  const handleSMS = async () => {
+    if (!phoneNumber.trim()) {
+      setSmsStatus({ success: false, message: 'Please enter a phone number' });
+      return;
+    }
+
+    // Validate phone format (basic)
+    const phoneRegex = /^\+?[1-9]\d{1,14}$/;
+    const cleanPhone = phoneNumber.replace(/\s/g, '');
+    if (!phoneRegex.test(cleanPhone)) {
+      setSmsStatus({ success: false, message: 'Invalid phone number format. Please use format: +61XXXXXXXX' });
+      return;
+    }
+
+    if (!tx) {
+      setSmsStatus({ success: false, message: 'No transaction data' });
+      return;
+    }
+
+    setIsSendingSMS(true);
+    setSmsStatus(null);
+
+    try {
+      // Use transaction ID from tx (could be local ID or Supabase ID)
+      const txId = tx.id;
+      const result = await sendSMSReceipt({
+        txId,
+        phone: cleanPhone,
+      });
+
+      if (result.success) {
+        setSmsStatus({ 
+          success: true, 
+          message: result.demo ? 'SMS sent (demo mode)' : 'SMS receipt sent successfully!' 
+        });
+        // Call onEmail callback after a delay to show success message and finish session
+        setTimeout(() => {
+          onEmail();
+        }, 1500);
+      } else {
+        setSmsStatus({ success: false, message: result.error || 'Failed to send SMS' });
+      }
+    } catch (error: any) {
+      console.error('Error sending SMS:', error);
+      setSmsStatus({ success: false, message: error?.message || 'An error occurred' });
+    } finally {
+      setIsSendingSMS(false);
+    }
+  };
+
   return (
     <div className="receipt-modal-overlay" onClick={onClose}>
       <div className="receipt-modal" onClick={(e) => e.stopPropagation()}>
@@ -101,18 +155,82 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           <div className="receipt-section">
             <h3>Product Details</h3>
             <div className="receipt-grid">
-              <div className="receipt-item">
-                <span className="receipt-label">Product</span>
-                <span className="receipt-value">{tx.product}</span>
+              <div className="receipt-item" style={{ gridColumn: '1 / -1', marginBottom: '8px' }}>
+                <span className="receipt-label" style={{ fontSize: '16px', fontWeight: 700 }}>Product Name</span>
+                <span className="receipt-value" style={{ fontSize: '18px', fontWeight: 600, color: '#00bfa6' }}>
+                  {tx.product}
+                </span>
               </div>
+              
+              {/* Manufacturer/Supplier - Always show prominently */}
+              {/* Only show if we have supplier/manufacturer info and it's different from product name */}
+              {(() => {
+                const supplierName = tx.supplier || tx.manufacturerName || null;
+                const productNameLower = tx.product?.toLowerCase() || '';
+                const supplierNameLower = supplierName?.toLowerCase() || '';
+                
+                // Don't show if supplier is already in product name
+                const isDuplicate = supplierName && productNameLower.includes(supplierNameLower);
+                
+                // Also check if supplier and manufacturerName are the same (avoid duplicates)
+                const hasSupplier = !!tx.supplier;
+                const hasManufacturerName = !!tx.manufacturerName;
+                const areSame = hasSupplier && hasManufacturerName && tx.supplier.toLowerCase() === tx.manufacturerName.toLowerCase();
+                
+                if (!supplierName || isDuplicate) return null;
+                
+                return (
+                  <div className="receipt-item" style={{ gridColumn: '1 / -1', padding: '12px', background: 'rgba(0, 191, 166, 0.1)', borderRadius: '6px', border: '1px solid rgba(0, 191, 166, 0.3)', marginBottom: '12px' }}>
+                    <span className="receipt-label" style={{ fontWeight: 700, color: '#00bfa6', fontSize: '14px' }}>Manufacturer / Supplier</span>
+                    <span className="receipt-value" style={{ fontWeight: 600, fontSize: '16px', display: 'block', marginTop: '6px' }}>
+                      {supplierName}
+                      {tx.supplierAcronym && <span style={{ color: '#999', fontSize: '14px', marginLeft: '6px' }}>({tx.supplierAcronym})</span>}
+                    </span>
+                    {tx.manufacturerLocation && (
+                      <div style={{ fontSize: '12px', color: '#999', marginTop: '6px' }}>
+                        📍 {tx.manufacturerLocation}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {(tx.productType || tx.productVariation) && (
+                <div className="receipt-item">
+                  <span className="receipt-label">Type & Variation</span>
+                  <span className="receipt-value">
+                    {tx.productType || ''}
+                    {tx.productType && tx.productVariation && ' - '}
+                    {tx.productVariation || ''}
+                  </span>
+                </div>
+              )}
+              
+              {tx.sku && (
+                <div className="receipt-item">
+                  <span className="receipt-label">SKU</span>
+                  <span className="receipt-value" style={{ fontFamily: 'monospace' }}>{tx.sku}</span>
+                </div>
+              )}
+              
+              {tx.productConcentrate !== undefined && (
+                <div className="receipt-item">
+                  <span className="receipt-label">Concentrate</span>
+                  <span className="receipt-value">{tx.productConcentrate ? 'Yes' : 'No'}</span>
+                </div>
+              )}
+              
               <div className="receipt-item">
                 <span className="receipt-label">Volume</span>
                 <span className="receipt-value">{tx.litres.toFixed(3)} L</span>
               </div>
-              <div className="receipt-item">
-                <span className="receipt-label">Price per Litre</span>
-                <span className="receipt-value">${tx.pricePerL.toFixed(2)}</span>
-              </div>
+              
+              {tx.pricePerL > 0 && (
+                <div className="receipt-item">
+                  <span className="receipt-label">Price per Litre</span>
+                  <span className="receipt-value">${tx.pricePerL.toFixed(2)}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -168,17 +286,50 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               {emailStatus.message}
             </div>
           )}
-          <div className="btn-group">
-            <button className="btn-secondary" onClick={onClose}>
-              Close
-            </button>
+          {smsStatus && (
+            <div className={`email-status ${smsStatus.success ? 'email-success' : 'email-error'}`}>
+              {smsStatus.success ? '✓ ' : '✗ '}
+              {smsStatus.message}
+            </div>
+          )}
+          <div style={{ marginBottom: '12px' }}>
+            <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>
+              Phone Number (Optional - for SMS Receipt):
+            </label>
+            <input
+              type="tel"
+              className="input-field"
+              value={phoneNumber}
+              onChange={(e) => setPhoneNumber(e.target.value)}
+              placeholder="+614XXXXXXXX (optional)"
+              disabled={isSendingSMS}
+              style={{ width: '100%', marginBottom: '8px' }}
+            />
             <button 
               className="btn-primary" 
-              onClick={handleEmail}
-              disabled={isSendingEmail}
+              onClick={handleSMS}
+              disabled={isSendingSMS || !phoneNumber.trim()}
+              style={{ width: '100%' }}
             >
-              {isSendingEmail ? 'Sending...' : 'Email Receipt'}
+              {isSendingSMS ? 'Sending SMS...' : 'Send SMS Receipt'}
             </button>
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)', textAlign: 'center', marginBottom: '12px' }}>
+            Receipt is optional - you can close this window anytime
+          </div>
+          <div className="btn-group">
+            <button className="btn-secondary" onClick={onClose}>
+              Skip Receipt
+            </button>
+            {emailTo && (
+              <button 
+                className="btn-primary" 
+                onClick={handleEmail}
+                disabled={isSendingEmail}
+              >
+                {isSendingEmail ? 'Sending...' : 'Email Receipt'}
+              </button>
+            )}
           </div>
         </div>
       </div>

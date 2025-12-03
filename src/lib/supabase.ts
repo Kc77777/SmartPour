@@ -68,6 +68,15 @@ export const getProducts = async (vendorId: string): Promise<Array<{
   name: string;
   price_per_l: number;
   k_factor: number;
+  manufacturer_name: string | null;
+  manufacturer_location: string | null;
+  product_category: string | null;
+  product_type: string | null;
+  product_variation: string | null;
+  supplier: string | null;
+  supplier_acronym: string | null;
+  sku: string | null;
+  product_concentrate: boolean;
 }>> => {
   if (!isSupabaseConfigured()) {
     return [];
@@ -75,10 +84,10 @@ export const getProducts = async (vendorId: string): Promise<Array<{
 
   const { data, error } = await supabase
     .from('products')
-    .select('id, name, price_per_l, k_factor')
+    .select('id, name, price_per_l, k_factor, manufacturer_name, manufacturer_location, product_category, product_type, product_variation, supplier, supplier_acronym, sku, product_concentrate')
     .eq('vendor_id', vendorId)
     .eq('is_active', true)
-    .order('name');
+    .order('product_category, product_type, name');
 
   if (error) {
     console.error('Error fetching products:', error);
@@ -90,6 +99,13 @@ export const getProducts = async (vendorId: string): Promise<Array<{
     name: string;
     price_per_l: number;
     k_factor: number;
+    manufacturer_name: string | null;
+    manufacturer_location: string | null;
+    product_category: string | null;
+    product_type: string | null;
+    product_variation: string | null;
+    supplier: string | null;
+    supplier_acronym: string | null;
   }>) || [];
 };
 

@@ -6,6 +6,15 @@ export interface Transaction {
   pricePerL: number;
   amount: number;
   email?: string;
+  manufacturerName?: string;
+  manufacturerLocation?: string;
+  supplier?: string;
+  supplierAcronym?: string;
+  productCategory?: string;
+  productType?: string;
+  productVariation?: string;
+  sku?: string;
+  productConcentrate?: boolean;
 }
 
 export interface PourConfig {
@@ -31,5 +40,14 @@ export interface Product {
   name: string;
   pricePerL: number;
   kFactor: number;
+  manufacturerName?: string;
+  manufacturerLocation?: string;
+  productCategory?: string;
+  productType?: string;
+  productVariation?: string;
+  supplier?: string;
+  supplierAcronym?: string;
+  sku?: string;
+  productConcentrate?: boolean;
 }
 

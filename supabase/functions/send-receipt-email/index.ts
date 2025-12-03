@@ -47,6 +47,15 @@ interface Transaction {
   litres: number;
   pricePerL: number;
   amount: number;
+  manufacturerName?: string;
+  manufacturerLocation?: string;
+  supplier?: string;
+  supplierAcronym?: string;
+  productCategory?: string;
+  productType?: string;
+  productVariation?: string;
+  sku?: string;
+  productConcentrate?: boolean;
 }
 
 interface RequestBody {
@@ -147,8 +156,93 @@ serve(async (req) => {
       formattedDate = transaction.datetime || new Date().toLocaleString()
     }
 
+    // Safely extract optional fields with defaults
+    console.log('Extracting optional fields from transaction:', {
+      hasSupplier: !!transaction.supplier,
+      hasManufacturerName: !!transaction.manufacturerName,
+      hasProductType: !!transaction.productType,
+      hasProductVariation: !!transaction.productVariation,
+      hasSku: !!transaction.sku,
+      hasProductConcentrate: transaction.productConcentrate !== undefined,
+    })
+    
+    const productType = transaction?.productType ? String(transaction.productType) : ''
+    const productVariation = transaction?.productVariation ? String(transaction.productVariation) : ''
+    
+    // Remove duplicates: if supplier and manufacturerName are the same, only use one
+    let supplier = ''
+    if (transaction?.supplier || transaction?.manufacturerName) {
+      const hasBoth = !!transaction.supplier && !!transaction.manufacturerName
+      const areSame = hasBoth && String(transaction.supplier).toLowerCase() === String(transaction.manufacturerName).toLowerCase()
+      
+      if (areSame || transaction?.supplier) {
+        supplier = String(transaction.supplier || transaction.manufacturerName || '')
+      } else {
+        supplier = String(transaction.manufacturerName || '')
+      }
+      
+      // Check if supplier/manufacturer is already in product name (avoid duplicates)
+      const productNameLower = String(transaction?.product || '').toLowerCase()
+      const supplierNameLower = supplier.toLowerCase()
+      if (productNameLower.includes(supplierNameLower)) {
+        supplier = '' // Don't show if already in product name
+      }
+    }
+    
+    const supplierAcronym = transaction?.supplierAcronym ? String(transaction.supplierAcronym) : ''
+    const manufacturerLocation = transaction?.manufacturerLocation ? String(transaction.manufacturerLocation) : ''
+    const sku = transaction?.sku ? String(transaction.sku) : ''
+    const productConcentrate = transaction?.productConcentrate !== undefined && transaction?.productConcentrate !== null ? Boolean(transaction.productConcentrate) : undefined
+
+    // Build optional sections for HTML
+    let typeVariationSection = ''
+    if (productType || productVariation) {
+      const typeText = productType && productVariation ? productType + ' - ' + productVariation : productType || productVariation
+      typeVariationSection = '<div class="row">' +
+        '<span class="label">Type & Variation:</span>' +
+        '<span class="value">' + typeText + '</span>' +
+        '</div>'
+    }
+
+    let supplierSection = ''
+    if (supplier) {
+      const locationHtml = manufacturerLocation ? '<div style="font-size: 11px; color: #666; margin-top: 4px;">' + manufacturerLocation + '</div>' : ''
+      const acronymText = supplierAcronym ? ' (' + supplierAcronym + ')' : ''
+      supplierSection = '<div class="row" style="background: #f0fdfa; padding: 10px; border-radius: 6px; border: 1px solid #00bfa6; margin: 8px 0;">' +
+        '<span class="label" style="font-weight: bold; color: #00bfa6;">Manufacturer / Supplier:</span>' +
+        '<span class="value" style="font-weight: 600;">' + supplier + acronymText + '</span>' +
+        locationHtml +
+        '</div>'
+    }
+
+    let skuSection = ''
+    if (sku) {
+      skuSection = '<div class="row">' +
+        '<span class="label">SKU:</span>' +
+        '<span class="value">' + sku + '</span>' +
+        '</div>'
+    }
+
+    let concentrateSection = ''
+    if (productConcentrate !== undefined) {
+      const concentrateText = productConcentrate ? 'Yes' : 'No'
+      concentrateSection = '<div class="row">' +
+        '<span class="label">Concentrate:</span>' +
+        '<span class="value">' + concentrateText + '</span>' +
+        '</div>'
+    }
+
     // Generate email HTML
-    const emailHTML = `
+    console.log('Building HTML sections:', {
+      hasTypeVariation: !!(productType || productVariation),
+      hasSupplier: !!supplier,
+      hasSku: !!sku,
+      hasConcentrate: productConcentrate !== undefined,
+    })
+    
+    let emailHTML = ''
+    try {
+      emailHTML = `
 <!DOCTYPE html>
 <html>
 <head>
@@ -294,6 +388,10 @@ serve(async (req) => {
           <span class="label">Product:</span>
           <span class="value">${transaction.product}</span>
         </div>
+        ${typeVariationSection}
+        ${supplierSection}
+        ${skuSection}
+        ${concentrateSection}
         <div class="row">
           <span class="label">Volume:</span>
           <span class="value">${litres.toFixed(3)} L</span>
@@ -340,6 +438,13 @@ serve(async (req) => {
 </body>
 </html>
     `.trim()
+    } catch (htmlError: any) {
+      console.error('Error generating email HTML:', htmlError)
+      console.error('HTML error stack:', htmlError?.stack)
+      throw new Error(`Failed to generate email HTML: ${htmlError?.message || 'Unknown error'}`)
+    }
+
+    console.log('Email HTML generated successfully, length:', emailHTML.length)
 
     // Get email service configuration
     const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
@@ -402,14 +507,30 @@ serve(async (req) => {
       // Handle specific Resend errors with helpful messages
       let errorMessage = 'Failed to send email'
       let errorDetails = errorData.message || errorData.error?.message || errorText
+      let isTemporary = false
       
-      // Check for domain verification error (403)
-      if (emailResponse.status === 403 && errorDetails?.includes('testing emails')) {
-        errorMessage = 'Resend domain verification required'
-        errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.'
-      } else if (emailResponse.status === 403 && errorDetails?.includes('verify')) {
-        errorMessage = 'Resend domain verification required'
-        errorDetails = 'Please verify your domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.'
+      // Check for Cloudflare/Resend server error (500)
+      if (emailResponse.status === 500) {
+        const isCloudflareError = errorText.includes('Cloudflare') || errorText.includes('Internal server error') || errorText.includes('Error code 500')
+        if (isCloudflareError) {
+          errorMessage = 'Resend service temporarily unavailable'
+          errorDetails = 'Resend API is experiencing temporary issues (Cloudflare 500 error). Please try again in a few minutes. This is not a problem with your code or configuration.'
+          isTemporary = true
+          console.warn('Resend API returned Cloudflare 500 error - this is a temporary Resend service issue')
+        } else {
+          errorMessage = 'Email service error'
+          errorDetails = 'Resend API returned a 500 error. Please try again in a few minutes.'
+          isTemporary = true
+        }
+      } else if (emailResponse.status === 403) {
+        // Check for domain verification error (403)
+        if (errorDetails?.includes('testing emails')) {
+          errorMessage = 'Resend domain verification required'
+          errorDetails = 'Resend\'s test domain can only send emails to the account owner\'s email address. To send to other recipients, please verify a domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.'
+        } else if (errorDetails?.includes('verify')) {
+          errorMessage = 'Resend domain verification required'
+          errorDetails = 'Please verify your domain at https://resend.com/domains and update the RESEND_FROM_EMAIL secret in Supabase.'
+        }
       }
       
       return new Response(
@@ -418,6 +539,7 @@ serve(async (req) => {
           error: errorMessage,
           details: errorDetails,
           status: emailResponse.status,
+          isTemporary: isTemporary,
           resendError: errorData,
         }),
         { status: emailResponse.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -445,16 +567,24 @@ serve(async (req) => {
     console.error('Error stack:', error?.stack)
     console.error('Error name:', error?.name)
     console.error('Error message:', error?.message)
+    console.error('Error details:', JSON.stringify(error, Object.getOwnPropertyNames(error)))
     
-    // Return detailed error for debugging (remove stack in production)
+    // Ensure we always return a proper error response
+    const errorMessage = error?.message || 'Unknown error occurred'
+    const errorType = error?.name || 'Error'
+    
     return new Response(
       JSON.stringify({ 
         success: false,
-        error: error?.message || 'Unknown error occurred',
-        details: 'Check Edge Function logs for more details',
-        type: error?.name || 'Error'
+        error: errorMessage,
+        details: error?.stack ? `Stack: ${error.stack.substring(0, 500)}` : 'Check Edge Function logs for more details',
+        type: errorType,
+        timestamp: new Date().toISOString(),
       }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      { 
+        status: 500, 
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+      }
     )
   }
 })
